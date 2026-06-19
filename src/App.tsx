@@ -38,7 +38,7 @@ import {
   orderBy, 
   limit 
 } from "firebase/firestore";
-import { db } from "./firebase";
+import { db, handleFirestoreError, OperationType } from "./firebase";
 import { seedDatabaseIfEmpty, INITIAL_PROFILE } from "./utils/seed";
 import { Mixtape, DJEvent, DJProfile } from "./types";
 
@@ -71,6 +71,7 @@ export default function App() {
         await updateDoc(statsRef, { pageViews: increment(1) });
       } catch (err) {
         console.error("Error logging traffic views:", err);
+        handleFirestoreError(err, OperationType.UPDATE, "stats/analytics");
       }
     }
 
@@ -85,36 +86,54 @@ export default function App() {
 
   // Sync real-time DJ Profile data
   useEffect(() => {
-    const unsubProfile = onSnapshot(doc(db, "dj_profile", "main"), (docSnap) => {
-      if (docSnap.exists()) {
-        setDjProfile(docSnap.data() as DJProfile);
+    const unsubProfile = onSnapshot(
+      doc(db, "dj_profile", "main"),
+      (docSnap) => {
+        if (docSnap.exists()) {
+          setDjProfile(docSnap.data() as DJProfile);
+        }
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.GET, "dj_profile/main");
       }
-    });
+    );
 
     // Sync real-time Mixtapes list (to use for queue controls)
     const mQuery = query(collection(db, "mixtapes"), orderBy("createdAt", "desc"));
-    const unsubMixtapes = onSnapshot(mQuery, (snap) => {
-      const list: Mixtape[] = [];
-      snap.forEach((doc) => {
-        list.push({ id: doc.id, ...doc.data() } as Mixtape);
-      });
-      setMixtapes(list);
-      
-      // Auto-set first mixtape loaded if nothing is playing yet
-      if (list.length > 0 && !currentMixtape) {
-        setCurrentMixtape(list[0]);
+    const unsubMixtapes = onSnapshot(
+      mQuery,
+      (snap) => {
+        const list: Mixtape[] = [];
+        snap.forEach((doc) => {
+          list.push({ id: doc.id, ...doc.data() } as Mixtape);
+        });
+        setMixtapes(list);
+        
+        // Auto-set first mixtape loaded if nothing is playing yet
+        if (list.length > 0 && !currentMixtape) {
+          setCurrentMixtape(list[0]);
+        }
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.GET, "mixtapes");
       }
-    });
+    );
 
     // Sync real-time tour events
     const eQuery = query(collection(db, "events"), orderBy("date", "asc"));
-    const unsubEvents = onSnapshot(eQuery, (snap) => {
-      const list: DJEvent[] = [];
-      snap.forEach((doc) => {
-        list.push({ id: doc.id, ...doc.data() } as DJEvent);
-      });
-      setEvents(list);
-    });
+    const unsubEvents = onSnapshot(
+      eQuery,
+      (snap) => {
+        const list: DJEvent[] = [];
+        snap.forEach((doc) => {
+          list.push({ id: doc.id, ...doc.data() } as DJEvent);
+        });
+        setEvents(list);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.GET, "events");
+      }
+    );
 
     return () => {
       unsubProfile();

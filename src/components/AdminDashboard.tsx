@@ -19,7 +19,9 @@ import {
   CheckCircle,
   FilePlus,
   RefreshCw,
-  Video
+  Video,
+  Upload,
+  Image as ImageIcon
 } from "lucide-react";
 import { 
   collection, 
@@ -35,8 +37,52 @@ import {
   orderBy,
   serverTimestamp 
 } from "firebase/firestore";
-import { db } from "../firebase";
+import { db, handleFirestoreError, OperationType } from "../firebase";
 import { Mixtape, Booking, DJEvent, DJProfile, Analytics } from "../types";
+
+// Helper function to compress and resize cover photo client-side
+const compressImage = (file: File): Promise<string> => {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        const MAX_WIDTH = 450;
+        const MAX_HEIGHT = 450;
+        let width = img.width;
+        let height = img.height;
+
+        if (width > height) {
+          if (width > MAX_WIDTH) {
+            height *= MAX_WIDTH / width;
+            width = MAX_WIDTH;
+          }
+        } else {
+          if (height > MAX_HEIGHT) {
+            width *= MAX_HEIGHT / height;
+            height = MAX_HEIGHT;
+          }
+        }
+
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, width, height);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+          resolve(dataUrl);
+        } else {
+          resolve(event.target?.result as string);
+        }
+      };
+      img.onerror = (err) => reject(err);
+      img.src = event.target?.result as string;
+    };
+    reader.onerror = (err) => reject(err);
+    reader.readAsDataURL(file);
+  });
+};
 
 interface AdminDashboardProps {
   onLogout: () => void;
@@ -66,6 +112,42 @@ export function AdminDashboard({ onLogout, djProfile, onProfileUpdated }: AdminD
   const [mixDuration, setMixDuration] = useState("");
   const [mixAudioUrl, setMixAudioUrl] = useState("");
   const [mixImgUrl, setMixImgUrl] = useState("");
+  const [mixDragActive, setMixDragActive] = useState(false);
+  const [mixUploadError, setMixUploadError] = useState("");
+
+  const handleMixImageFile = async (file: File) => {
+    if (!file.type.startsWith('image/')) {
+      setMixUploadError("Please upload a valid image file (JPEG, PNG, WEBP, etc.).");
+      return;
+    }
+    setMixUploadError("");
+    try {
+      const compressedB64 = await compressImage(file);
+      setMixImgUrl(compressedB64);
+    } catch (err) {
+      console.error("Error processing cover photo upload:", err);
+      setMixUploadError("Failed to process cover photo. Try a different image file.");
+    }
+  };
+
+  const handleMixDrag = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.type === "dragenter" || e.type === "dragover") {
+      setMixDragActive(true);
+    } else if (e.type === "dragleave") {
+      setMixDragActive(false);
+    }
+  };
+
+  const handleMixDrop = async (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setMixDragActive(false);
+    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+      await handleMixImageFile(e.dataTransfer.files[0]);
+    }
+  };
   
   // New Tour Event form state
   const [evTitle, setEvTitle] = useState("");
@@ -92,40 +174,64 @@ export function AdminDashboard({ onLogout, djProfile, onProfileUpdated }: AdminD
   useEffect(() => {
     // Real-time synchronization of bookings
     const bookingsQuery = query(collection(db, "bookings"), orderBy("createdAt", "desc"));
-    const unsubBookings = onSnapshot(bookingsQuery, (snapshot) => {
-      const liveBookings: Booking[] = [];
-      snapshot.forEach((doc) => {
-        liveBookings.push({ id: doc.id, ...doc.data() } as Booking);
-      });
-      setBookings(liveBookings);
-    });
+    const unsubBookings = onSnapshot(
+      bookingsQuery,
+      (snapshot) => {
+        const liveBookings: Booking[] = [];
+        snapshot.forEach((doc) => {
+          liveBookings.push({ id: doc.id, ...doc.data() } as Booking);
+        });
+        setBookings(liveBookings);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.GET, "bookings");
+      }
+    );
 
     // Real-time synchronization of mixtapes
     const mixtapesQuery = query(collection(db, "mixtapes"), orderBy("createdAt", "desc"));
-    const unsubMixtapes = onSnapshot(mixtapesQuery, (snapshot) => {
-      const liveMixtapes: Mixtape[] = [];
-      snapshot.forEach((doc) => {
-        liveMixtapes.push({ id: doc.id, ...doc.data() } as Mixtape);
-      });
-      setMixtapes(liveMixtapes);
-    });
+    const unsubMixtapes = onSnapshot(
+      mixtapesQuery,
+      (snapshot) => {
+        const liveMixtapes: Mixtape[] = [];
+        snapshot.forEach((doc) => {
+          liveMixtapes.push({ id: doc.id, ...doc.data() } as Mixtape);
+        });
+        setMixtapes(liveMixtapes);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.GET, "mixtapes");
+      }
+    );
 
     // Real-time synchronization of tour events
     const eventsQuery = query(collection(db, "events"), orderBy("date", "asc"));
-    const unsubEvents = onSnapshot(eventsQuery, (snapshot) => {
-      const liveEvents: DJEvent[] = [];
-      snapshot.forEach((doc) => {
-        liveEvents.push({ id: doc.id, ...doc.data() } as DJEvent);
-      });
-      setEvents(liveEvents);
-    });
+    const unsubEvents = onSnapshot(
+      eventsQuery,
+      (snapshot) => {
+        const liveEvents: DJEvent[] = [];
+        snapshot.forEach((doc) => {
+          liveEvents.push({ id: doc.id, ...doc.data() } as DJEvent);
+        });
+        setEvents(liveEvents);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.GET, "events");
+      }
+    );
 
     // Real-time analytics sync
-    const unsubStats = onSnapshot(doc(db, "stats", "analytics"), (docSnap) => {
-      if (docSnap.exists()) {
-        setStats(docSnap.data() as Analytics);
+    const unsubStats = onSnapshot(
+      doc(db, "stats", "analytics"),
+      (docSnap) => {
+        if (docSnap.exists()) {
+          setStats(docSnap.data() as Analytics);
+        }
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.GET, "stats/analytics");
       }
-    });
+    );
 
     setLoading(false);
 
@@ -150,6 +256,7 @@ export function AdminDashboard({ onLogout, djProfile, onProfileUpdated }: AdminD
       triggerAlert(`Booking status updated to ${status}.`, 'success');
     } catch (err: any) {
       triggerAlert(err.message || 'Error updating status', 'error');
+      handleFirestoreError(err, OperationType.UPDATE, "bookings/" + bookingId);
     }
   };
 
@@ -160,6 +267,7 @@ export function AdminDashboard({ onLogout, djProfile, onProfileUpdated }: AdminD
       triggerAlert('Booking record removed.', 'success');
     } catch (err: any) {
       triggerAlert(err.message || 'Error deleting booking', 'error');
+      handleFirestoreError(err, OperationType.DELETE, "bookings/" + bookingId);
     }
   };
 
@@ -198,6 +306,7 @@ export function AdminDashboard({ onLogout, djProfile, onProfileUpdated }: AdminD
       setMixImgUrl("");
     } catch (err: any) {
       triggerAlert(err.message || "Failed to create mixtape", 'error');
+      handleFirestoreError(err, OperationType.CREATE, "mixtapes");
     }
   };
 
@@ -208,6 +317,7 @@ export function AdminDashboard({ onLogout, djProfile, onProfileUpdated }: AdminD
       triggerAlert("Mixtape removed successfully.", 'success');
     } catch (err: any) {
       triggerAlert(err.message || "Error deleting mixtape", 'error');
+      handleFirestoreError(err, OperationType.DELETE, "mixtapes/" + mixId);
     }
   };
 
@@ -243,6 +353,7 @@ export function AdminDashboard({ onLogout, djProfile, onProfileUpdated }: AdminD
       setEvStatus("Upcoming");
     } catch (err: any) {
       triggerAlert(err.message || "Failed to publish event", 'error');
+      handleFirestoreError(err, OperationType.CREATE, "events");
     }
   };
 
@@ -253,6 +364,7 @@ export function AdminDashboard({ onLogout, djProfile, onProfileUpdated }: AdminD
       triggerAlert("Tour gig deleted.", 'success');
     } catch (err: any) {
       triggerAlert(err.message || "Error deleting event", 'error');
+      handleFirestoreError(err, OperationType.DELETE, "events/" + evId);
     }
   };
 
@@ -281,6 +393,7 @@ export function AdminDashboard({ onLogout, djProfile, onProfileUpdated }: AdminD
       triggerAlert("DJ Profile successfully synced and published!", 'success');
     } catch (err: any) {
       triggerAlert(err.message || "Error updating DJ Profile", 'error');
+      handleFirestoreError(err, OperationType.UPDATE, "dj_profile/main");
     }
   };
 
@@ -643,15 +756,66 @@ export function AdminDashboard({ onLogout, djProfile, onProfileUpdated }: AdminD
                   </div>
 
                   <div>
-                    <label className="block text-[9px] font-mono uppercase text-zinc-500 mb-1 tracking-wider">Cover Image URL *</label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="https://images.unsplash.com/..."
-                      value={mixImgUrl}
-                      onChange={(e) => setMixImgUrl(e.target.value)}
-                      className="w-full h-9 bg-black border border-white/10 rounded-none px-3 text-xs text-white focus:outline-none focus:border-[#FF3E00] font-mono placeholder:text-zinc-700"
-                    />
+                    <label className="block text-[9px] font-mono uppercase text-zinc-500 mb-1 tracking-wider">Cover Art Photo * (Upload)</label>
+                    <div 
+                      onDragEnter={handleMixDrag}
+                      onDragLeave={handleMixDrag}
+                      onDragOver={handleMixDrag}
+                      onDrop={handleMixDrop}
+                      className={`relative flex flex-col items-center justify-center border-2 border-dashed p-4 text-center cursor-pointer min-h-[120px] transition-all rounded-none ${
+                        mixDragActive 
+                          ? 'border-[#FF3E00] bg-[#FF3E00]/10' 
+                          : mixImgUrl 
+                            ? 'border-zinc-750 bg-black/50' 
+                            : 'border-white/10 hover:border-zinc-500 bg-black/20'
+                      }`}
+                    >
+                      <input 
+                        type="file" 
+                        accept="image/*"
+                        onChange={(e) => {
+                          if (e.target.files && e.target.files[0]) {
+                            handleMixImageFile(e.target.files[0]);
+                          }
+                        }}
+                        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                        required={!mixImgUrl}
+                      />
+                      
+                      {mixImgUrl ? (
+                        <div className="flex flex-col items-center space-y-2 pointer-events-none">
+                          <img 
+                            src={mixImgUrl} 
+                            alt="Cover Art Preview" 
+                            className="w-14 h-14 object-cover border border-white/20 shadow-md"
+                            referrerPolicy="no-referrer"
+                          />
+                          <p className="text-[10px] font-mono text-[#FF3E00] uppercase font-bold tracking-wider">Ready to publish</p>
+                          <button 
+                            type="button"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              setMixImgUrl("");
+                            }}
+                            className="pointer-events-auto mt-1 px-2 py-0.5 bg-zinc-900 border border-white/10 hover:border-[#FF3E00] text-[9px] font-mono text-zinc-400 hover:text-white transition-colors"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex flex-col items-center space-y-1.5 pointer-events-none py-1">
+                          <Upload className="w-5 h-5 text-zinc-500 animate-pulse" />
+                          <p className="text-[10px] font-mono text-zinc-400 uppercase tracking-wider">
+                            {mixDragActive ? "Drop Cover Art Here" : "Drag cover art here or click"}
+                          </p>
+                          <p className="text-[8px] font-mono text-zinc-650 uppercase">JPEG / PNG Auto-resized</p>
+                        </div>
+                      )}
+                    </div>
+                    {mixUploadError && (
+                      <p className="text-[9px] font-mono text-[#FF3E00] mt-1 uppercase tracking-wider">{mixUploadError}</p>
+                    )}
                   </div>
 
                   <div>

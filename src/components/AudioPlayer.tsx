@@ -7,7 +7,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Play, Pause, Volume2, VolumeX, Download, Disc, SkipForward, SkipBack } from "lucide-react";
 import { Mixtape } from "../types";
 import { doc, updateDoc, increment } from "firebase/firestore";
-import { db } from "../firebase";
+import { db, handleFirestoreError, OperationType } from "../firebase";
 
 interface AudioPlayerProps {
   currentMixtape: Mixtape | null;
@@ -49,9 +49,13 @@ export function AudioPlayer({
       setHasTrackedPlay(currentMixtape.id);
       // Increment play count asynchronously in Firebase
       const mRef = doc(db, "mixtapes", currentMixtape.id);
-      updateDoc(mRef, { playCount: increment(1) }).catch(console.error);
+      updateDoc(mRef, { playCount: increment(1) }).catch((err) => {
+        handleFirestoreError(err, OperationType.UPDATE, "mixtapes/" + currentMixtape.id);
+      });
       const sRef = doc(db, "stats", "analytics");
-      updateDoc(sRef, { totalPlays: increment(1) }).catch(console.error);
+      updateDoc(sRef, { totalPlays: increment(1) }).catch((err) => {
+        handleFirestoreError(err, OperationType.UPDATE, "stats/analytics");
+      });
     }
   }, [currentMixtape, isPlaying]);
 
@@ -107,9 +111,13 @@ export function AudioPlayer({
     const mixtapeId = currentMixtape.id;
     // Track download in Firebase
     const mRef = doc(db, "mixtapes", mixtapeId);
-    updateDoc(mRef, { downloadCount: increment(1) }).catch(console.error);
+    updateDoc(mRef, { downloadCount: increment(1) }).catch((err) => {
+      handleFirestoreError(err, OperationType.UPDATE, "mixtapes/" + mixtapeId);
+    });
     const sRef = doc(db, "stats", "analytics");
-    updateDoc(sRef, { totalDownloads: increment(1) }).catch(console.error);
+    updateDoc(sRef, { totalDownloads: increment(1) }).catch((err) => {
+      handleFirestoreError(err, OperationType.UPDATE, "stats/analytics");
+    });
   };
 
   const formatTime = (timeInSeconds: number) => {

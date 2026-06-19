@@ -6,7 +6,7 @@
 import React, { useState } from "react";
 import { Send, Sparkles, CheckCircle2, AlertCircle } from "lucide-react";
 import { collection, addDoc, doc, updateDoc, increment } from "firebase/firestore";
-import { db } from "../firebase";
+import { db, handleFirestoreError, OperationType } from "../firebase";
 
 export function BookingForm() {
   const [userName, setUserName] = useState("");
@@ -67,6 +67,7 @@ export function BookingForm() {
       console.error("Booking submission error:", err);
       setStatus('error');
       setErrorMessage(err.message || "Failed to submit booking. Please try again.");
+      handleFirestoreError(err, OperationType.CREATE, "bookings");
     } finally {
       setLoading(false);
     }

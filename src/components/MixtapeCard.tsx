@@ -7,7 +7,7 @@ import React, { useState, MouseEvent } from "react";
 import { Play, Pause, Download, Heart, Clock, Disc } from "lucide-react";
 import { Mixtape } from "../types";
 import { doc, updateDoc, increment } from "firebase/firestore";
-import { db } from "../firebase";
+import { db, handleFirestoreError, OperationType } from "../firebase";
 
 interface MixtapeCardProps {
   key?: any;
@@ -28,7 +28,17 @@ export function MixtapeCard({
   const isCurrent = activeMixtape?.id === mixtape.id;
   const isCurrentPlaying = isCurrent && isPlaying;
   const [likes, setLikes] = useState(mixtape.likes || 0);
+  const [downloadCount, setDownloadCount] = useState(mixtape.downloadCount || 0);
   const [hasLiked, setHasLiked] = useState(false);
+
+  // Keep state synchronized with real-time snapshot database updates
+  React.useEffect(() => {
+    setLikes(mixtape.likes || 0);
+  }, [mixtape.likes]);
+
+  React.useEffect(() => {
+    setDownloadCount(mixtape.downloadCount || 0);
+  }, [mixtape.downloadCount]);
 
   const handleLike = async (e: MouseEvent) => {
     e.stopPropagation();
@@ -46,19 +56,28 @@ export function MixtapeCard({
       // rollback if failed
       setHasLiked(false);
       setLikes(prev => prev - 1);
+      handleFirestoreError(err, OperationType.UPDATE, "mixtapes/" + mixtape.id);
     }
   };
 
   const handleDownloadClick = async (e: MouseEvent) => {
-    // Analytics increments are handled in the global AudioPlayer download action callback,
-    // but we support incrementing here if the card download is clicked directly.
+    // Optimistic increase on card click
+    setDownloadCount(prev => prev + 1);
+
     if (onDownloadInit) {
       onDownloadInit();
     }
-    const mRef = doc(db, "mixtapes", mixtape.id);
-    await updateDoc(mRef, { downloadCount: increment(1) });
-    const sRef = doc(db, "stats", "analytics");
-    await updateDoc(sRef, { totalDownloads: increment(1) });
+    try {
+      const mRef = doc(db, "mixtapes", mixtape.id);
+      await updateDoc(mRef, { downloadCount: increment(1) });
+      const sRef = doc(db, "stats", "analytics");
+      await updateDoc(sRef, { totalDownloads: increment(1) });
+    } catch (err) {
+      console.error("Error tracking direct download:", err);
+      // rollback optimistic value on failure
+      setDownloadCount(prev => Math.max(0, prev - 1));
+      handleFirestoreError(err, OperationType.UPDATE, "mixtapes/" + mixtape.id);
+    }
   };
 
   return (
@@ -119,9 +138,9 @@ export function MixtapeCard({
               <Disc className="w-3.5 h-3.5 text-zinc-650 group-hover:text-[#FF3E00] transition-colors" />
               <span>{mixtape.playCount || 0}</span>
             </span>
-            <span className="flex items-center gap-1" title={`${mixtape.downloadCount || 0} total file logs`}>
+            <span className="flex items-center gap-1" title={`${downloadCount} total file logs`}>
               <Download className="w-3.5 h-3.5 text-zinc-650" />
-              <span>{mixtape.downloadCount || 0}</span>
+              <span>{downloadCount}</span>
             </span>
           </div>
 

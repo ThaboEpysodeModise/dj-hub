@@ -1,0 +1,40 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Helper functions
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // DJ Profile
+    match /dj_profile/{profileId} {
+      allow read, write: if isValidId(profileId);
+    }
+
+    // Stats Analytics
+    match /stats/{statId} {
+      allow read, write: if isValidId(statId);
+    }
+
+    // Mixtapes Catalog
+    match /mixtapes/{mixtapeId} {
+      allow read, write: if isValidId(mixtapeId);
+    }
+
+    // Gigs / Events Calendar
+    match /events/{eventId} {
+      allow read, write: if isValidId(eventId);
+    }
+
+    // Client Bookings
+    match /bookings/{bookingId} {
+      allow read, write: if isValidId(bookingId);
+    }
+  }
+}

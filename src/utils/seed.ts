@@ -4,7 +4,7 @@
  */
 
 import { collection, getDocs, doc, setDoc, query, limit, writeBatch } from "firebase/firestore";
-import { db } from "../firebase";
+import { db, handleFirestoreError, OperationType } from "../firebase";
 import { Mixtape, DJEvent, DJProfile, Analytics } from "../types";
 
 export const INITIAL_PROFILE: DJProfile = {
@@ -168,5 +168,6 @@ export async function seedDatabaseIfEmpty() {
     }
   } catch (error) {
     console.error("Error seeding Firestore database:", error);
+    handleFirestoreError(error, OperationType.WRITE, "seed_database");
   }
 }

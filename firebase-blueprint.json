@@ -1,0 +1,100 @@
+{
+  "entities": {
+    "profile": {
+      "title": "DJProfile",
+      "description": "Public DJ performance bio and branding statistics configurations.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "tagline": { "type": "string" },
+        "bio": { "type": "string" },
+        "avatarUrl": { "type": "string" },
+        "videoUrl": { "type": "string" },
+        "socials": { "type": "object" }
+      },
+      "required": ["name", "tagline", "bio"]
+    },
+    "mixtape": {
+      "title": "Mixtape",
+      "description": "Information about a DJ mixtape record.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "genre": { "type": "string" },
+        "duration": { "type": "string" },
+        "audioUrl": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "downloadCount": { "type": "integer" },
+        "playCount": { "type": "integer" },
+        "likes": { "type": "integer" },
+        "createdAt": { "type": "object" }
+      },
+      "required": ["title", "audioUrl", "imageUrl"]
+    },
+    "event": {
+      "title": "DJEvent",
+      "description": "Public tour calendars and live performance timelines.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "venue": { "type": "string" },
+        "city": { "type": "string" },
+        "date": { "type": "string" },
+        "time": { "type": "string" },
+        "ticketUrl": { "type": "string" },
+        "status": { "type": "string" }
+      },
+      "required": ["title", "venue", "city", "date"]
+    },
+    "booking": {
+      "title": "BookingInquiry",
+      "description": "Client club booking inquiry forms.",
+      "type": "object",
+      "properties": {
+        "userName": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "eventDate": { "type": "string" },
+        "venue": { "type": "string" },
+        "eventType": { "type": "string" },
+        "budget": { "type": "string" },
+        "details": { "type": "string" },
+        "status": { "type": "string" }
+      },
+      "required": ["userName", "userEmail", "eventDate", "venue"]
+    },
+    "analytics": {
+      "title": "Analytics",
+      "description": "Aggregated site metrics.",
+      "type": "object",
+      "properties": {
+        "pageViews": { "type": "integer" },
+        "totalPlays": { "type": "integer" },
+        "totalDownloads": { "type": "integer" },
+        "totalBookings": { "type": "integer" }
+      }
+    }
+  },
+  "firestore": {
+    "dj_profile/{profileId}": {
+      "schema": "profile",
+      "description": "DJ profile details collection"
+    },
+    "stats/{statId}": {
+      "schema": "analytics",
+      "description": "Analytics collection"
+    },
+    "mixtapes/{mixtapeId}": {
+      "schema": "mixtape",
+      "description": "Mixtapes array data"
+    },
+    "events/{eventId}": {
+      "schema": "event",
+      "description": "Upcoming touring dates data"
+    },
+    "bookings/{bookingId}": {
+      "schema": "booking",
+      "description": "User event booking logs"
+    }
+  }
+}
