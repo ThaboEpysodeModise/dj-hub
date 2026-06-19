@@ -1,0 +1,6 @@
+{
+  "name": "DJ Hub",
+  "description": "A platform where DJs can showcase mixtapes, allow fans to download music, and accept event bookings.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
