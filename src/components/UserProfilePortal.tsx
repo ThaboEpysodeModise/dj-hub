@@ -12,7 +12,8 @@ import {
   User as FirebaseUser
 } from "firebase/auth";
 import { doc, getDoc, setDoc, updateDoc, serverTimestamp } from "firebase/firestore";
-import { auth, db, handleFirestoreError, OperationType } from "../firebase";
+import { auth, db, handleFirestoreError, OperationType, storage } from "../firebase";
+import { ref, uploadBytesResumable, getDownloadURL } from "firebase/storage";
 import { 
   User, 
   Mail, 
@@ -262,26 +263,55 @@ export function UserProfilePortal() {
     setSuccess("");
 
     try {
-      const idToken = await auth.currentUser.getIdToken();
-      const formData = new FormData();
-      formData.append("image", file);
+      let uploadedUrl = "";
+      try {
+        // Try fully serverless direct upload to Firebase Storage
+        const uniqueName = `${Date.now()}-${file.name}`;
+        const storageRef = ref(storage, `avatars/${auth.currentUser.uid}/${uniqueName}`);
+        const uploadTask = uploadBytesResumable(storageRef, file);
 
-      // Upload with ID Token verification in header
-      const response = await fetch("/api/upload-image", {
-        method: "POST",
-        headers: {
-          "Authorization": `Bearer ${idToken}`
-        },
-        body: formData
-      });
+        uploadedUrl = await new Promise<string>((resolve, reject) => {
+          uploadTask.on(
+            "state_changed",
+            null,
+            (error) => {
+              reject(error);
+            },
+            async () => {
+              try {
+                const url = await getDownloadURL(uploadTask.snapshot.ref);
+                resolve(url);
+              } catch (err) {
+                reject(err);
+              }
+            }
+          );
+        });
+      } catch (storageErr) {
+        console.log("Using server upload fallback for avatar photo...");
+        const idToken = await auth.currentUser.getIdToken();
+        const formData = new FormData();
+        formData.append("image", file);
 
-      if (!response.ok) {
-        const errData = await response.json().catch(() => ({}));
-        throw new Error(errData.error || "Failed to upload avatar picture.");
+        // Upload with ID Token verification in header
+        const response = await fetch("/api/upload-image", {
+          method: "POST",
+          headers: {
+            "Authorization": `Bearer ${idToken}`
+          },
+          body: formData
+        });
+
+        if (!response.ok) {
+          const errData = await response.json().catch(() => ({}));
+          throw new Error(errData.error || "Failed to upload avatar picture.");
+        }
+
+        const data = await response.json();
+        uploadedUrl = data.url;
       }
 
-      const data = await response.json();
-      setAvatarUrl(data.url);
+      setAvatarUrl(uploadedUrl);
       setSuccess("Avatar uploaded! Remember to save your profile to persist changes.");
     } catch (err: any) {
       console.error("Avatar upload error:", err);

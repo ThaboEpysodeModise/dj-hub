@@ -37,7 +37,8 @@ import {
   orderBy,
   serverTimestamp 
 } from "firebase/firestore";
-import { db, handleFirestoreError, OperationType } from "../firebase";
+import { db, handleFirestoreError, OperationType, storage } from "../firebase";
+import { ref, uploadBytesResumable, getDownloadURL } from "firebase/storage";
 import { Mixtape, Booking, DJEvent, DJProfile, Analytics } from "../types";
 
 // Helper function to compress and resize cover photo client-side
@@ -120,6 +121,7 @@ export function AdminDashboard({ onLogout, djProfile, onProfileUpdated }: AdminD
   const [mixAudioUploadError, setMixAudioUploadError] = useState("");
   const [mixAudioFileName, setMixAudioFileName] = useState("");
   const [mixAudioUploading, setMixAudioUploading] = useState(false);
+  const [mixAudioUploadProgress, setMixAudioUploadProgress] = useState(0);
   const [mixImgUploading, setMixImgUploading] = useState(false);
 
   const handleMixAudioFile = async (file: File) => {
@@ -131,23 +133,90 @@ export function AdminDashboard({ onLogout, djProfile, onProfileUpdated }: AdminD
     setMixAudioUploadError("");
     setMixAudioFileName(file.name);
     setMixAudioUploading(true);
+    setMixAudioUploadProgress(0);
+
+    let uploadedUrl = "";
 
     try {
-      const formData = new FormData();
-      formData.append("audio", file);
+      // 1. Try fully serverless direct upload to Firebase Storage
+      try {
+        const uniqueName = `${Date.now()}-${file.name}`;
+        const storageRef = ref(storage, `mixtapes/${uniqueName}`);
+        const uploadTask = uploadBytesResumable(storageRef, file);
 
-      const response = await fetch("/api/upload-audio", {
-        method: "POST",
-        body: formData,
-      });
+        uploadedUrl = await new Promise<string>((resolve, reject) => {
+          uploadTask.on(
+            "state_changed",
+            (snapshot) => {
+              const progress = Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100);
+              setMixAudioUploadProgress(progress);
+            },
+            (error) => {
+              // Direct Firebase Storage upload failed (e.g. security rules or not set up), reject to fallback to server
+              console.warn("Direct Firebase Storage upload failed, falling back to server:", error);
+              reject(error);
+            },
+            async () => {
+              try {
+                const url = await getDownloadURL(uploadTask.snapshot.ref);
+                resolve(url);
+              } catch (err) {
+                reject(err);
+              }
+            }
+          );
+        });
+      } catch (storageErr) {
+        // 2. Fallback to Server Upload if serverless is not configured/permitted
+        console.log("Using server upload fallback for audio file...");
+        const formData = new FormData();
+        formData.append("audio", file);
 
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.error || "Audio upload failed at server.");
+        const xhr = new XMLHttpRequest();
+        
+        const uploadPromise = new Promise<{url: string, filename: string}>((resolve, reject) => {
+          xhr.upload.addEventListener("progress", (e) => {
+            if (e.lengthComputable) {
+              const percentComplete = Math.round((e.loaded / e.total) * 100);
+              setMixAudioUploadProgress(percentComplete);
+            }
+          });
+
+          xhr.addEventListener("load", () => {
+            if (xhr.status >= 200 && xhr.status < 300) {
+              try {
+                const data = JSON.parse(xhr.responseText);
+                resolve(data);
+              } catch (err) {
+                reject(new Error("Failed to parse response from server."));
+              }
+            } else {
+              try {
+                const errData = JSON.parse(xhr.responseText);
+                reject(new Error(errData.error || "Audio upload failed at server."));
+              } catch (e) {
+                reject(new Error(`Server returned status code ${xhr.status}`));
+              }
+            }
+          });
+
+          xhr.addEventListener("error", () => {
+            reject(new Error("Network connection error during audio upload."));
+          });
+
+          xhr.addEventListener("abort", () => {
+            reject(new Error("Upload aborted."));
+          });
+
+          xhr.open("POST", "/api/upload-audio");
+          xhr.send(formData);
+        });
+
+        const data = await uploadPromise;
+        uploadedUrl = data.url;
       }
 
-      const data = await response.json();
-      setMixAudioUrl(data.url);
+      setMixAudioUrl(uploadedUrl);
 
       // Auto-calculate audio duration client-side
       try {
@@ -166,9 +235,9 @@ export function AdminDashboard({ onLogout, djProfile, onProfileUpdated }: AdminD
       } catch (err) {
         console.error("Could not parse audio duration metadata:", err);
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error("Error uploading audio file:", err);
-      setMixAudioUploadError("Failed to upload audio file. Try again or check file size.");
+      setMixAudioUploadError(err.message || "Failed to upload audio file. Try again.");
     } finally {
       setMixAudioUploading(false);
     }
@@ -202,21 +271,50 @@ export function AdminDashboard({ onLogout, djProfile, onProfileUpdated }: AdminD
     setMixImgUploading(true);
 
     try {
-      const formData = new FormData();
-      formData.append("image", file);
+      let uploadedUrl = "";
+      try {
+        // Try fully serverless direct upload to Firebase Storage
+        const uniqueName = `${Date.now()}-${file.name}`;
+        const storageRef = ref(storage, `images/${uniqueName}`);
+        const uploadTask = uploadBytesResumable(storageRef, file);
 
-      const response = await fetch("/api/upload-image", {
-        method: "POST",
-        body: formData,
-      });
+        uploadedUrl = await new Promise<string>((resolve, reject) => {
+          uploadTask.on(
+            "state_changed",
+            null,
+            (error) => {
+              reject(error);
+            },
+            async () => {
+              try {
+                const url = await getDownloadURL(uploadTask.snapshot.ref);
+                resolve(url);
+              } catch (err) {
+                reject(err);
+              }
+            }
+          );
+        });
+      } catch (storageErr) {
+        console.log("Using server upload fallback for image file...");
+        const formData = new FormData();
+        formData.append("image", file);
 
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.error || "Image upload failed at server.");
+        const response = await fetch("/api/upload-image", {
+          method: "POST",
+          body: formData,
+        });
+
+        if (!response.ok) {
+          const errorData = await response.json().catch(() => ({}));
+          throw new Error(errorData.error || "Image upload failed at server.");
+        }
+
+        const data = await response.json();
+        uploadedUrl = data.url;
       }
 
-      const data = await response.json();
-      setMixImgUrl(data.url);
+      setMixImgUrl(uploadedUrl);
     } catch (err) {
       console.error("Error processing cover photo upload:", err);
       setMixUploadError("Failed to upload cover photo. Try a different image file.");
@@ -984,9 +1082,17 @@ export function AdminDashboard({ onLogout, djProfile, onProfileUpdated }: AdminD
                           />
                           
                           {mixAudioUploading ? (
-                            <div className="flex flex-col items-center space-y-1.5 pointer-events-none py-1">
+                            <div className="flex flex-col items-center space-y-1.5 pointer-events-none py-1 w-full px-4">
                               <RefreshCw className="w-5 h-5 text-[#FF3E00] animate-spin" />
-                              <p className="text-[10px] font-mono text-zinc-400 uppercase tracking-wider">Uploading MP3 Mix File...</p>
+                              <p className="text-[10px] font-mono text-zinc-400 uppercase tracking-wider">
+                                Uploading Audio File: {mixAudioUploadProgress}%
+                              </p>
+                              <div className="w-full bg-zinc-900 h-1.5 border border-white/5 overflow-hidden mt-1 max-w-[200px]">
+                                <div 
+                                  className="bg-[#FF3E00] h-full transition-all duration-150" 
+                                  style={{ width: `${mixAudioUploadProgress}%` }}
+                                />
+                              </div>
                             </div>
                           ) : mixAudioUrl ? (
                             <div className="flex flex-col items-center space-y-2 pointer-events-none">
@@ -1016,7 +1122,7 @@ export function AdminDashboard({ onLogout, djProfile, onProfileUpdated }: AdminD
                               <p className="text-[10px] font-mono text-zinc-400 uppercase tracking-wider">
                                 {mixAudioDragActive ? "Drop Audio File Here" : "Drag audio file here or click"}
                               </p>
-                              <p className="text-[8px] font-mono text-zinc-650 uppercase">Supports MP3 / WAV up to 500MB</p>
+                              <p className="text-[8px] font-mono text-zinc-650 uppercase">Supports any audio size (MP3 / WAV / M4A)</p>
                             </div>
                           )}
                         </div>

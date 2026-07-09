@@ -6,6 +6,7 @@
 import { initializeApp, getApp, getApps } from "firebase/app";
 import { getAuth } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
+import { getStorage } from "firebase/storage";
 import firebaseConfig from "../firebase-applet-config.json";
 
 // Initialize Firebase
@@ -17,6 +18,7 @@ const db = firebaseConfig.firestoreDatabaseId
   : getFirestore(app);
 
 const auth = getAuth(app);
+const storage = getStorage(app);
 
 export enum OperationType {
   CREATE = 'create',
@@ -65,4 +67,4 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
   throw new Error(JSON.stringify(errInfo));
 }
 
-export { app, db, auth };
+export { app, db, auth, storage };

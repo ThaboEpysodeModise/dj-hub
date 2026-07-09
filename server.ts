@@ -64,9 +64,7 @@ async function startServer() {
 
   const audioUpload = multer({
     storage,
-    limits: {
-      fileSize: 500 * 1024 * 1024, // 500MB limit for mixtape files
-    },
+    // File size limits are disabled to allow audio files of any size (e.g. gigabytes)
     fileFilter: (req, file, cb) => {
       const allowedExts = [".mp3", ".wav", ".m4a"];
       const ext = path.extname(file.originalname).toLowerCase();
@@ -94,9 +92,9 @@ async function startServer() {
     },
   });
 
-  // JSON and urlencoded parsing with high limits
-  app.use(express.json({ limit: "510mb" }));
-  app.use(express.urlencoded({ limit: "510mb", extended: true }));
+  // JSON and urlencoded parsing with exceptionally high limits to support massive payloads
+  app.use(express.json({ limit: "5000mb" }));
+  app.use(express.urlencoded({ limit: "5000mb", extended: true }));
 
   // Serve static uploaded files
   app.use("/uploads", express.static(uploadDir));
@@ -138,7 +136,7 @@ async function startServer() {
       if (err) {
         let errMsg = err.message || "An error occurred during audio upload.";
         if (err.code === "LIMIT_FILE_SIZE") {
-          errMsg = "Audio file too large. Maximum allowed size is 500MB.";
+          errMsg = "Audio file too large. Please upload a smaller file.";
         }
         return res.status(400).json({ error: errMsg });
       }
@@ -200,8 +198,8 @@ async function startServer() {
     console.log(`Server running on http://localhost:${PORT}`);
   });
 
-  // Ensure request timeout is long enough for 500MB uploads (e.g., 15 minutes)
-  server.timeout = 15 * 60 * 1000;
+  // Ensure request timeout is long enough for any size of audio uploads (e.g., 60 minutes)
+  server.timeout = 60 * 60 * 1000;
   server.keepAliveTimeout = 65000;
   server.headersTimeout = 66000;
 }
