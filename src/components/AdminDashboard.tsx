@@ -115,18 +115,111 @@ export function AdminDashboard({ onLogout, djProfile, onProfileUpdated }: AdminD
   const [mixDragActive, setMixDragActive] = useState(false);
   const [mixUploadError, setMixUploadError] = useState("");
 
+  const [mixAudioSource, setMixAudioSource] = useState<'link' | 'upload'>('upload');
+  const [mixAudioDragActive, setMixAudioDragActive] = useState(false);
+  const [mixAudioUploadError, setMixAudioUploadError] = useState("");
+  const [mixAudioFileName, setMixAudioFileName] = useState("");
+  const [mixAudioUploading, setMixAudioUploading] = useState(false);
+  const [mixImgUploading, setMixImgUploading] = useState(false);
+
+  const handleMixAudioFile = async (file: File) => {
+    if (!file.type.startsWith('audio/') && !file.name.endsWith('.mp3') && !file.name.endsWith('.wav') && !file.name.endsWith('.m4a')) {
+      setMixAudioUploadError("Please upload a valid audio file (such as MP3, WAV, or M4A).");
+      return;
+    }
+    
+    setMixAudioUploadError("");
+    setMixAudioFileName(file.name);
+    setMixAudioUploading(true);
+
+    try {
+      const formData = new FormData();
+      formData.append("audio", file);
+
+      const response = await fetch("/api/upload-audio", {
+        method: "POST",
+        body: formData,
+      });
+
+      if (!response.ok) {
+        throw new Error("Audio upload failed at server.");
+      }
+
+      const data = await response.json();
+      setMixAudioUrl(data.url);
+
+      // Auto-calculate audio duration client-side
+      try {
+        const audio = new Audio();
+        const objUrl = URL.createObjectURL(file);
+        audio.src = objUrl;
+        audio.addEventListener("loadedmetadata", () => {
+          const minutes = Math.floor(audio.duration / 60);
+          const seconds = Math.floor(audio.duration % 60);
+          const durationStr = `${minutes}:${seconds < 10 ? '0' : ''}${seconds}`;
+          if (!mixDuration) {
+            setMixDuration(durationStr);
+          }
+          URL.revokeObjectURL(objUrl);
+        });
+      } catch (err) {
+        console.error("Could not parse audio duration metadata:", err);
+      }
+    } catch (err) {
+      console.error("Error uploading audio file:", err);
+      setMixAudioUploadError("Failed to upload audio file. Try again or check file size.");
+    } finally {
+      setMixAudioUploading(false);
+    }
+  };
+
+  const handleMixAudioDrag = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.type === "dragenter" || e.type === "dragover") {
+      setMixAudioDragActive(true);
+    } else if (e.type === "dragleave") {
+      setMixAudioDragActive(false);
+    }
+  };
+
+  const handleMixAudioDrop = async (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setMixAudioDragActive(false);
+    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+      await handleMixAudioFile(e.dataTransfer.files[0]);
+    }
+  };
+
   const handleMixImageFile = async (file: File) => {
     if (!file.type.startsWith('image/')) {
       setMixUploadError("Please upload a valid image file (JPEG, PNG, WEBP, etc.).");
       return;
     }
     setMixUploadError("");
+    setMixImgUploading(true);
+
     try {
-      const compressedB64 = await compressImage(file);
-      setMixImgUrl(compressedB64);
+      const formData = new FormData();
+      formData.append("image", file);
+
+      const response = await fetch("/api/upload-image", {
+        method: "POST",
+        body: formData,
+      });
+
+      if (!response.ok) {
+        throw new Error("Image upload failed at server.");
+      }
+
+      const data = await response.json();
+      setMixImgUrl(data.url);
     } catch (err) {
       console.error("Error processing cover photo upload:", err);
-      setMixUploadError("Failed to process cover photo. Try a different image file.");
+      setMixUploadError("Failed to upload cover photo. Try a different image file.");
+    } finally {
+      setMixImgUploading(false);
     }
   };
 
@@ -304,6 +397,8 @@ export function AdminDashboard({ onLogout, djProfile, onProfileUpdated }: AdminD
       setMixDuration("");
       setMixAudioUrl("");
       setMixImgUrl("");
+      setMixAudioFileName("");
+      setMixAudioUploadError("");
     } catch (err: any) {
       triggerAlert(err.message || "Failed to create mixtape", 'error');
       handleFirestoreError(err, OperationType.CREATE, "mixtapes");
@@ -782,7 +877,12 @@ export function AdminDashboard({ onLogout, djProfile, onProfileUpdated }: AdminD
                         required={!mixImgUrl}
                       />
                       
-                      {mixImgUrl ? (
+                      {mixImgUploading ? (
+                        <div className="flex flex-col items-center space-y-1.5 pointer-events-none py-1">
+                          <RefreshCw className="w-5 h-5 text-[#FF3E00] animate-spin" />
+                          <p className="text-[10px] font-mono text-zinc-400 uppercase tracking-wider">Uploading Cover Art...</p>
+                        </div>
+                      ) : mixImgUrl ? (
                         <div className="flex flex-col items-center space-y-2 pointer-events-none">
                           <img 
                             src={mixImgUrl} 
@@ -819,15 +919,110 @@ export function AdminDashboard({ onLogout, djProfile, onProfileUpdated }: AdminD
                   </div>
 
                   <div>
-                    <label className="block text-[9px] font-mono uppercase text-zinc-500 mb-1 tracking-wider">Direct Audio File URL (.mp3) *</label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="https://xyz.com/mix.mp3"
-                      value={mixAudioUrl}
-                      onChange={(e) => setMixAudioUrl(e.target.value)}
-                      className="w-full h-9 bg-black border border-white/10 rounded-none px-3 text-xs text-white focus:outline-none focus:border-[#FF3E00] font-mono placeholder:text-zinc-700"
-                    />
+                    <div className="flex items-center justify-between border-b border-white/10 mb-2">
+                      <label className="block text-[9px] font-mono uppercase text-zinc-500 tracking-wider">Audio Source *</label>
+                      <div className="flex gap-2 text-[9px] font-mono uppercase tracking-wider pb-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMixAudioSource('link');
+                          }}
+                          className={`px-2 py-0.5 border transition-colors ${mixAudioSource === 'link' ? 'bg-[#FF3E00]/20 text-[#FF3E00] border-[#FF3E00]' : 'bg-transparent text-zinc-500 border-transparent hover:text-zinc-300'}`}
+                        >
+                          Link URL
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMixAudioSource('upload');
+                          }}
+                          className={`px-2 py-0.5 border transition-colors ${mixAudioSource === 'upload' ? 'bg-[#FF3E00]/20 text-[#FF3E00] border-[#FF3E00]' : 'bg-transparent text-zinc-500 border-transparent hover:text-zinc-300'}`}
+                        >
+                          Desktop Upload
+                        </button>
+                      </div>
+                    </div>
+
+                    {mixAudioSource === 'link' ? (
+                      <div>
+                        <input
+                          type="text"
+                          required={mixAudioSource === 'link'}
+                          placeholder="https://xyz.com/mix.mp3"
+                          value={mixAudioUrl.startsWith('data:audio') || mixAudioUrl.startsWith('/uploads/') ? '' : mixAudioUrl}
+                          onChange={(e) => setMixAudioUrl(e.target.value)}
+                          className="w-full h-9 bg-black border border-white/10 rounded-none px-3 text-xs text-white focus:outline-none focus:border-[#FF3E00] font-mono placeholder:text-zinc-700"
+                        />
+                      </div>
+                    ) : (
+                      <div>
+                        <div 
+                          onDragEnter={handleMixAudioDrag}
+                          onDragLeave={handleMixAudioDrag}
+                          onDragOver={handleMixAudioDrag}
+                          onDrop={handleMixAudioDrop}
+                          className={`relative flex flex-col items-center justify-center border-2 border-dashed p-4 text-center cursor-pointer min-h-[120px] transition-all rounded-none ${
+                            mixAudioDragActive 
+                              ? 'border-[#FF3E00] bg-[#FF3E00]/10' 
+                              : mixAudioUrl 
+                                ? 'border-zinc-750 bg-black/50' 
+                                : 'border-white/10 hover:border-zinc-500 bg-black/20'
+                          }`}
+                        >
+                          <input 
+                            type="file" 
+                            accept="audio/*"
+                            onChange={(e) => {
+                              if (e.target.files && e.target.files[0]) {
+                                handleMixAudioFile(e.target.files[0]);
+                              }
+                            }}
+                            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                            required={mixAudioSource === 'upload' && !mixAudioUrl}
+                          />
+                          
+                          {mixAudioUploading ? (
+                            <div className="flex flex-col items-center space-y-1.5 pointer-events-none py-1">
+                              <RefreshCw className="w-5 h-5 text-[#FF3E00] animate-spin" />
+                              <p className="text-[10px] font-mono text-zinc-400 uppercase tracking-wider">Uploading MP3 Mix File...</p>
+                            </div>
+                          ) : mixAudioUrl ? (
+                            <div className="flex flex-col items-center space-y-2 pointer-events-none">
+                              <p className="text-xs font-mono font-bold text-white truncate max-w-[280px]">
+                                🎵 {mixAudioFileName || "desktop_audio_mix.mp3"}
+                              </p>
+                              <p className="text-[10px] font-mono text-[#FF3E00] uppercase font-bold tracking-wider">Audio processed successfully</p>
+                              {mixDuration && (
+                                <p className="text-[9px] font-mono text-zinc-500">EST. LENGTH: {mixDuration}</p>
+                              )}
+                              <button 
+                                type="button"
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  setMixAudioUrl("");
+                                  setMixAudioFileName("");
+                                }}
+                                className="pointer-events-auto mt-1 px-2 py-0.5 bg-zinc-900 border border-white/10 hover:border-[#FF3E00] text-[9px] font-mono text-zinc-400 hover:text-white transition-colors"
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="flex flex-col items-center space-y-1.5 pointer-events-none py-1">
+                              <Upload className="w-5 h-5 text-zinc-500 animate-pulse" />
+                              <p className="text-[10px] font-mono text-zinc-400 uppercase tracking-wider">
+                                {mixAudioDragActive ? "Drop Audio File Here" : "Drag audio file here or click"}
+                              </p>
+                              <p className="text-[8px] font-mono text-zinc-650 uppercase">Supports MP3 / WAV up to 500MB</p>
+                            </div>
+                          )}
+                        </div>
+                        {mixAudioUploadError && (
+                          <p className="text-[9px] font-mono text-[#FF3E00] mt-1 uppercase tracking-wider">{mixAudioUploadError}</p>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <div>

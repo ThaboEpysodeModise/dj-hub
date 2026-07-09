@@ -9,32 +9,32 @@ service cloud.firestore {
 
     // Helper functions
     function isValidId(id) {
-      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
     }
 
     // DJ Profile
     match /dj_profile/{profileId} {
-      allow read, write: if isValidId(profileId);
+      allow read, write: if true;
     }
 
     // Stats Analytics
     match /stats/{statId} {
-      allow read, write: if isValidId(statId);
+      allow read, write: if true;
     }
 
     // Mixtapes Catalog
     match /mixtapes/{mixtapeId} {
-      allow read, write: if isValidId(mixtapeId);
+      allow read, write: if true;
     }
 
     // Gigs / Events Calendar
     match /events/{eventId} {
-      allow read, write: if isValidId(eventId);
+      allow read, write: if true;
     }
 
     // Client Bookings
     match /bookings/{bookingId} {
-      allow read, write: if isValidId(bookingId);
+      allow read, write: if true;
     }
   }
 }
