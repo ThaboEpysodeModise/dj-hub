@@ -1,5 +1,19 @@
 {
   "entities": {
+    "user_profile": {
+      "title": "UserProfile",
+      "description": "Information about a registered user account and public profile.",
+      "type": "object",
+      "properties": {
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "bio": { "type": "string" },
+        "avatarUrl": { "type": "string" },
+        "createdAt": { "type": "object" },
+        "updatedAt": { "type": "object" }
+      },
+      "required": ["displayName", "email"]
+    },
     "profile": {
       "title": "DJProfile",
       "description": "Public DJ performance bio and branding statistics configurations.",
@@ -95,6 +109,10 @@
     "bookings/{bookingId}": {
       "schema": "booking",
       "description": "User event booking logs"
+    },
+    "users/{userId}": {
+      "schema": "user_profile",
+      "description": "User profiles database"
     }
   }
 }

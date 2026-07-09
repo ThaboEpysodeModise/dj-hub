@@ -38,9 +38,10 @@ import {
   orderBy, 
   limit 
 } from "firebase/firestore";
-import { db, handleFirestoreError, OperationType } from "./firebase";
+import { db, auth, handleFirestoreError, OperationType } from "./firebase";
 import { seedDatabaseIfEmpty, INITIAL_PROFILE } from "./utils/seed";
 import { Mixtape, DJEvent, DJProfile } from "./types";
+import { UserProfilePortal } from "./components/UserProfilePortal";
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>("home");
@@ -58,6 +59,83 @@ export default function App() {
   // Home features states
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedGenre, setSelectedGenre] = useState("All");
+
+  // User auth session state
+  const [currentUser, setCurrentUser] = useState<any>(null);
+
+  useEffect(() => {
+    const unsubAuth = auth.onAuthStateChanged((user) => {
+      setCurrentUser(user);
+    });
+    return () => unsubAuth();
+  }, []);
+
+  const handleUserLogout = async () => {
+    try {
+      await auth.signOut();
+      setCurrentUser(null);
+      handleTabChange("home");
+    } catch (err) {
+      console.error("User sign out error:", err);
+    }
+  };
+
+  // Custom tab change handler that synchronizes / clears the URL router state
+  const handleTabChange = (tab: TabId) => {
+    setActiveTab(tab);
+    setLoginError(""); // Reset any login alerts
+    
+    // Clear /admin routing indicators from URL when navigating away
+    if (tab !== "admin") {
+      const path = window.location.pathname;
+      const hash = window.location.hash;
+      const search = window.location.search;
+      if (path === "/admin" || path.endsWith("/admin") || hash === "#admin" || search.includes("admin")) {
+        // Clean pathname if it has /admin, otherwise just empty hash/query
+        if (path === "/admin" || path.endsWith("/admin")) {
+          window.history.pushState(null, "", "/");
+        } else {
+          window.history.pushState(null, "", window.location.pathname);
+        }
+      }
+    } else {
+      // If navigating directly to admin, put a hash in the URL to help bookmark/refresh
+      if (window.location.pathname !== "/admin" && window.location.hash !== "#admin") {
+        window.history.pushState(null, "", "#admin");
+      }
+    }
+  };
+
+  // URL route checking for direct admin access
+  useEffect(() => {
+    const checkUrlRoute = () => {
+      const path = window.location.pathname;
+      const hash = window.location.hash;
+      const search = window.location.search;
+      
+      if (
+        path === "/admin" || 
+        path.endsWith("/admin") || 
+        hash === "#admin" || 
+        search.includes("admin") ||
+        search.includes("tab=admin")
+      ) {
+        setActiveTab("admin");
+      }
+    };
+
+    // Run on initial page load
+    checkUrlRoute();
+
+    // Listen to browser navigation changes
+    window.addEventListener("popstate", checkUrlRoute);
+    window.addEventListener("hashchange", checkUrlRoute);
+
+    return () => {
+      window.removeEventListener("popstate", checkUrlRoute);
+      window.removeEventListener("hashchange", checkUrlRoute);
+    };
+  }, []);
 
   // Track page view count & pre-load databases
   useEffect(() => {
@@ -205,12 +283,11 @@ export default function App() {
     <div className="min-h-screen bg-[#030303] text-zinc-150 flex flex-col pb-28 relative">
       <Navbar 
         activeTab={activeTab} 
-        onTabChange={(tab) => {
-          setActiveTab(tab);
-          setLoginError(""); // Reset any login alerts
-        }} 
+        onTabChange={handleTabChange} 
         isAdmin={isAdmin}
         onLogout={handleLogout}
+        currentUser={currentUser}
+        onUserLogout={handleUserLogout}
       />
 
       <main className="flex-grow">
@@ -484,6 +561,11 @@ export default function App() {
           <div className="w-full max-w-6xl mx-auto px-4 py-8 md:py-12 space-y-6">
             <BookingForm />
           </div>
+        )}
+
+        {/* TAB 5: USER PROFILE PORTAL */}
+        {activeTab === "profile" && (
+          <UserProfilePortal />
         )}
 
         {/* TAB 4: ADMIN PORTAL PORT */}

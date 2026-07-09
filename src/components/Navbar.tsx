@@ -3,18 +3,20 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Music, Calendar, NotebookPen, LockKeyhole, LockOpen } from "lucide-react";
+import { Music, Calendar, NotebookPen, LockKeyhole, LockOpen, User } from "lucide-react";
 
-export type TabId = "home" | "mixtapes" | "book" | "admin";
+export type TabId = "home" | "mixtapes" | "book" | "admin" | "profile";
 
 interface NavbarProps {
   activeTab: TabId;
   onTabChange: (tab: TabId) => void;
   isAdmin: boolean;
   onLogout: () => void;
+  currentUser: any;
+  onUserLogout: () => void;
 }
 
-export function Navbar({ activeTab, onTabChange, isAdmin, onLogout }: NavbarProps) {
+export function Navbar({ activeTab, onTabChange, isAdmin, onLogout, currentUser, onUserLogout }: NavbarProps) {
   return (
     <nav className="sticky top-0 bg-[#0A0A0A] border-b-2 border-[#F0F0F0] h-20 w-full flex items-center justify-between px-4 md:px-8 z-40 select-none">
       {/* Brand logo */}
@@ -65,9 +67,34 @@ export function Navbar({ activeTab, onTabChange, isAdmin, onLogout }: NavbarProp
           [ Bookings ]
         </button>
 
+        {/* User Profile / Portal Nav Link */}
+        <button
+          onClick={() => onTabChange("profile")}
+          className={`px-2 py-1 text-xs font-mono uppercase cursor-pointer transition-colors flex items-center gap-1 ${
+            activeTab === "profile"
+              ? "text-[#FF3E00] font-bold"
+              : currentUser
+              ? "text-emerald-450 hover:text-emerald-300"
+              : "text-zinc-400 hover:text-white"
+          }`}
+        >
+          <User className="w-3.5 h-3.5" />
+          {currentUser ? `[ Profile: ${currentUser.displayName || currentUser.email?.split("@")[0] || "User"} ]` : "[ User Portal ]"}
+        </button>
+
+        {currentUser && (
+          <button
+            onClick={onUserLogout}
+            className="text-zinc-650 hover:text-rose-450 text-[10px] font-mono hover:underline px-1 py-1"
+            title="Sign out of user profile"
+          >
+            Logout
+          </button>
+        )}
+
         <div className="w-px h-4 bg-white/20 mx-1 hidden sm:block" />
 
-        {isAdmin ? (
+        {isAdmin && (
           <div className="flex items-center gap-2">
             <button
               onClick={() => onTabChange("admin")}
@@ -87,17 +114,6 @@ export function Navbar({ activeTab, onTabChange, isAdmin, onLogout }: NavbarProp
               Logout
             </button>
           </div>
-        ) : (
-          <button
-            onClick={() => onTabChange("admin")}
-            className={`px-2 py-1 text-xs font-mono uppercase transition-colors cursor-pointer ${
-              activeTab === "admin"
-                ? "text-[#FF3E00] font-bold"
-                : "text-zinc-500 hover:text-white"
-            }`}
-          >
-            [ ADMIN_PORTAL ]
-          </button>
         )}
       </div>
     </nav>

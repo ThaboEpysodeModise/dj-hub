@@ -14,6 +14,42 @@ async function startServer() {
     fs.mkdirSync(uploadDir, { recursive: true });
   }
 
+  // Load Firebase config dynamically
+  const configPath = path.join(process.cwd(), "firebase-applet-config.json");
+  let firebaseConfig: any = {};
+  if (fs.existsSync(configPath)) {
+    try {
+      firebaseConfig = JSON.parse(fs.readFileSync(configPath, "utf-8"));
+    } catch (e) {
+      console.error("Error reading firebase-applet-config.json", e);
+    }
+  }
+
+  // Helper to verify Firebase ID Token using Google Identity Toolkit API
+  const getFirebaseUser = async (idToken: string) => {
+    if (!idToken || !firebaseConfig.apiKey) return null;
+    try {
+      const response = await fetch(
+        `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${firebaseConfig.apiKey}`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ idToken }),
+        }
+      );
+      if (!response.ok) {
+        return null;
+      }
+      const data: any = await response.json();
+      return data.users?.[0] || null;
+    } catch (error) {
+      console.error("Error verifying ID Token in backend:", error);
+      return null;
+    }
+  };
+
   // Set up multer storage
   const storage = multer.diskStorage({
     destination: (req, file, cb) => {
@@ -65,8 +101,39 @@ async function startServer() {
   // Serve static uploaded files
   app.use("/uploads", express.static(uploadDir));
 
+  // API route for verifying user status from the backend
+  app.post("/api/user-status", async (req, res) => {
+    const { token } = req.body;
+    if (!token) {
+      return res.status(400).json({ error: "Missing ID token." });
+    }
+    const user = await getFirebaseUser(token);
+    if (!user) {
+      return res.status(401).json({ error: "Invalid or expired ID token." });
+    }
+    res.json({
+      uid: user.localId,
+      email: user.email,
+      emailVerified: user.emailVerified === true || user.emailVerified === "true",
+      displayName: user.displayName,
+    });
+  });
+
   // API route for audio upload
-  app.post("/api/upload-audio", (req, res) => {
+  app.post("/api/upload-audio", async (req, res) => {
+    // Check authentication if token is provided, or require it
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith("Bearer ")) {
+      const token = authHeader.split(" ")[1];
+      const user = await getFirebaseUser(token);
+      if (!user) {
+        return res.status(401).json({ error: "Unauthorized: Invalid or expired token." });
+      }
+      if (user.emailVerified !== true && user.emailVerified !== "true") {
+        return res.status(403).json({ error: "Forbidden: Please verify your email address first." });
+      }
+    }
+
     audioUpload.single("audio")(req, res, (err) => {
       if (err) {
         let errMsg = err.message || "An error occurred during audio upload.";
@@ -84,7 +151,20 @@ async function startServer() {
   });
 
   // API route for image/cover upload
-  app.post("/api/upload-image", (req, res) => {
+  app.post("/api/upload-image", async (req, res) => {
+    // Check authentication if token is provided, or require it
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith("Bearer ")) {
+      const token = authHeader.split(" ")[1];
+      const user = await getFirebaseUser(token);
+      if (!user) {
+        return res.status(401).json({ error: "Unauthorized: Invalid or expired token." });
+      }
+      if (user.emailVerified !== true && user.emailVerified !== "true") {
+        return res.status(403).json({ error: "Forbidden: Please verify your email address first." });
+      }
+    }
+
     imageUpload.single("image")(req, res, (err) => {
       if (err) {
         let errMsg = err.message || "An error occurred during image upload.";
