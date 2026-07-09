@@ -142,7 +142,8 @@ export function AdminDashboard({ onLogout, djProfile, onProfileUpdated }: AdminD
       });
 
       if (!response.ok) {
-        throw new Error("Audio upload failed at server.");
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.error || "Audio upload failed at server.");
       }
 
       const data = await response.json();
@@ -210,7 +211,8 @@ export function AdminDashboard({ onLogout, djProfile, onProfileUpdated }: AdminD
       });
 
       if (!response.ok) {
-        throw new Error("Image upload failed at server.");
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.error || "Image upload failed at server.");
       }
 
       const data = await response.json();
